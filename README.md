@@ -16,11 +16,29 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e '.[dev]'
 ```
 
-This installs Timestral from GitHub (pinned to `v1.0.0`) plus PyTorch, pandas and matplotlib.
+This installs Timestral from GitHub (pinned to `v1.0.0`) plus PyTorch, pandas, matplotlib, Streamlit and Plotly.
 The first Timestral run downloads the model weights from Hugging Face (21 MB for the default
 `Timestral-5M`) and caches them.
 
-## Run it
+## Open the Forecasting Lab (browser app)
+
+```bash
+ts-forecast-app
+```
+
+It opens in your browser at http://localhost:8501. Pick a dataset (or upload your own CSV) and
+methods in the left panel, then use the tabs:
+
+1. **Explore the data**: the series, its seasonal profile and its trend.
+2. **Compare methods**: a backtest of every chosen method on the same hidden stretch, with an
+   interactive chart and a ranked score table. The *Forecast made at* slider repeats the test at
+   any point in history.
+3. **Forecast the future**: Timestral's forecast past the last data point, with 80% and 98% bands.
+4. **Glossary**: the terms, and things to try.
+
+Stop it with Ctrl+C in the terminal.
+
+## Command line
 
 ```bash
 ts-forecast explore --dataset weekly_carloads     # look at the data first
@@ -55,7 +73,8 @@ src/ts_forecast/
   pipeline.py   backtest (hide the end, forecast it, score it), compare, forecast_future
   metrics.py    MAE, RMSE, MASE, weighted quantile loss, 80% coverage
   plot.py       charts
-  cli.py        the ts-forecast command
+  cli.py        the ts-forecast and ts-forecast-app commands
+  app.py        the Forecasting Lab browser app (Streamlit)
 examples/       short scripts
 tests/          offline tests with a tiny random Timestral model
 ```

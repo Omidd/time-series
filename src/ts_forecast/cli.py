@@ -83,5 +83,16 @@ def main(argv: list[str] | None = None) -> None:
         print(f"\nWrote {out / f'{name}_future.csv'}")
 
 
+def app() -> None:
+    """Start the Forecasting Lab in the browser (`ts-forecast-app`)."""
+    import sys
+
+    from streamlit.web import cli as stcli
+
+    sys.argv = ["streamlit", "run", str(Path(__file__).with_name("app.py")), "--browser.gatherUsageStats", "false",
+                "--client.toolbarMode", "minimal", "--theme.primaryColor", "#257de0"]
+    sys.exit(stcli.main())
+
+
 if __name__ == "__main__":
     main()
