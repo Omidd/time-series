@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ts-forecast"
+version = "0.1.0"
+description = "Sample time series forecasting project built on Mistral AI's Timestral"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "timestral @ git+https://github.com/mistralai/timestral.git@v1.0.0",
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+ts-forecast = "ts_forecast.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
