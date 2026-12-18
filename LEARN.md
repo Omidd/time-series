@@ -1,5 +1,8 @@
 # Learning time series with Timestral
 
+Prefer clicking to typing? Run `ts-forecast-app` and follow the same lessons in the browser:
+the sidebar holds every option below, and the tabs match lessons 1 to 6.
+
 Each lesson is one command and one idea. Run them in order and look at the charts in `outputs/`.
 
 ## 1. Look before you forecast
