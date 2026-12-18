@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> None:
         result = forecast_future(df, methods[0], targets, horizon, **kwargs)
         out.mkdir(parents=True, exist_ok=True)
         result.to_frame().to_csv(out / f"{name}_future.csv", index=False)
-        print(result.to_frame().round(1).to_string(index=False))
+        print(result.to_frame().round(0).to_string(index=False))
         print(f"\nWrote {out / f'{name}_future.csv'}")
 
 

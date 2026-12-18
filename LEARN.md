@@ -66,8 +66,14 @@ outputs the forecast, the way a language model continues text. Things to notice:
   is better) and **coverage_80** (share of actual values inside the 80% band; should be near 0.80.
   Much lower means overconfident, much higher means too cautious).
 
-Try other commodities: `--target coal`, `--target intermodal`, `--target chemicals`. Which one is
-hardest, and does Timestral beat seasonal naive on each?
+What we got on grain with `Timestral-5M`: MASE **0.49** against **1.24** for seasonal naive, so
+it found the harvest peak and also its level this year. Its coverage_80 was 1.0: every actual
+value fell inside the band, which means the band was wider than it needed to be.
+
+Try other commodities: `--target coal`, `--target intermodal`, `--target chemicals`. In our runs
+Timestral beat seasonal naive on all four (coal 0.41 vs 1.29, intermodal 0.58 vs 0.79, chemicals
+0.68 vs 1.04). Coal is a good one to look at: seasonal naive copies last year's level and misses
+the decline, while Timestral follows the trend.
 
 ## 4. Covariates: using what you already know about the future
 
@@ -79,8 +85,10 @@ ts-forecast compare --dataset daily_yard                                        
 A yard knows things ahead of time: the **operating plan** (`scheduled_trains`) and **planned
 track maintenance** (`maintenance`, 0 or 1). These are **known-future covariates**: extra series
 whose future values you have. Timestral reads them but never forecasts them. Compare the two
-runs: with the plan, Timestral can see the maintenance days coming and lower its forecast;
-without it, those dips look like surprises.
+runs. In ours, without the plan Timestral scored MASE 0.87 and lost to seasonal naive (0.71);
+with the plan it dropped to **0.40**, cutting its average miss from 134 to 62 cars a day. The
+plan tells it exactly which days are light and when track work is coming, which no pattern in
+the history can.
 
 The other kind, **past covariates** (`--past col`), are only known up to today, for example
 yesterday's dwell time. They help explain the history but not the future directly.
@@ -100,7 +108,10 @@ use one to inform another. Each gets its own chart and score row.
 ts-forecast future --dataset weekly_carloads --target intermodal --horizon 8
 ```
 
-No holdout now: this forecasts 8 weeks past the last data point. With known covariates, put
+No holdout now: this forecasts 8 weeks past the last data point. Look at the first week
+(2025-12-29): the data has a sharp Christmas-week drop every year, but Timestral's median does
+not dip there. With only five examples of a one-week event, the model treats it as noise. This is
+where a known covariate (a 0/1 holiday flag) would help. With known covariates, put
 the future rows in your CSV with the covariates filled and the target empty.
 
 ## 7. Try your own changes
