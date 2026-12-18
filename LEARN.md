@@ -1,7 +1,7 @@
 # Learning time series with Timestral
 
 Prefer clicking to typing? Run `ts-forecast-app` and follow the same lessons in the browser:
-the sidebar holds every option below, and the tabs match lessons 1 to 6.
+the sidebar holds every option below, and the tabs follow the same order.
 
 Each lesson is one command and one idea. Run them in order and look at the charts in `outputs/`.
 
@@ -33,7 +33,7 @@ ts-forecast compare --dataset weekly_carloads --no-timestral
 **context** or history), and scores the forecasts against what really happened. This is a
 **backtest**, and it is the only fair test, because no method sees the answers.
 
-The four baselines, each a different bet:
+The four baselines, each a different bet (the two regression rows in the output are lesson 3):
 
 | method | the bet | good when |
 |---|---|---|
@@ -52,7 +52,55 @@ that cannot beat seasonal naive is not worth its complexity.
 - **MASE**: MAE divided by the typical error of "same as one season ago" on the history. Below 1
   is good. It has no units, so you can compare it across commodities.
 
-## 3. Add Timestral
+## 3. Regression: fit a line through the history
+
+```bash
+ts-forecast compare --dataset weekly_carloads --target coal --no-timestral
+```
+
+This is the simple linear regression from the MIT course workbook (*Simple Linear Regression:
+Under the Hood*), with one change: **x is time** (week 0, 1, 2, ...) and **y is the series**.
+
+- **Slope** = Σ(Yi − Ybar)(Xi − Xbar) / Σ(Xi − Xbar)²: how much the series changes per week.
+- **Intercept** = Ybar − Slope · Xbar: the line's value at week 0.
+- **Yhat** = Intercept + Slope · x: the fitted line. The forecast is the same line, continued.
+- **SSTo** = Σ(Yi − Ybar)² is the total variation, **SSR** = Σ(Yhat − Ybar)² the part the line
+  explains and **SSE** = Σ(Yi − Yhat)² the part it doesn't. **R²** = SSR / SSTo.
+- **MSE** = SSE / (n − 2) is the typical squared miss on the history. It also sets the forecast's
+  range: Yhat ± z · √(MSE · (1 + 1/n + (x0 − Xbar)² / Σ(Xi − Xbar)²)), which widens the further out
+  you forecast. So unlike the baselines, regression gets WQL and coverage scores too.
+
+Two regression methods are in the lab:
+
+| method | x columns | good when |
+|---|---|---|
+| `linear_trend` | time | a steady trend, no season |
+| `trend_plus_season(52)` | time + one 0/1 column per week of the year | trend and a repeating season |
+
+The second is **multiple regression**: the same least squares, with more x columns. Each week-of-year
+column learns "how far above or below the trend is this week, on average". With k coefficients, MSE
+becomes SSE / (n − k).
+
+What we got (MASE, lower is better):
+
+| series | linear_trend | trend_plus_season | seasonal_naive | Timestral |
+|---|---|---|---|---|
+| coal | 0.49 | 0.46 | 1.29 | 0.41 |
+| grain | 4.48 | 0.72 | 1.24 | 0.49 |
+| chemicals | 0.66 | 0.67 | 1.04 | 0.68 |
+
+- **Coal**: a real downward trend, so the line works well and beats "same week last year" by far.
+- **Grain**: no trend but a big harvest peak. A straight line can't bend, so it fails; adding
+  the season terms fixes it.
+- **Chemicals**: the data really is a line plus noise, so the trend line ties Timestral. Even the
+  plain naive forecast does about as well here (0.64). When a series is this simple, a simple method
+  is enough.
+
+In the browser app, tick *Linear trend* or *Trend + season* and open **Inside the regression** in the
+Compare tab: it shows the Slope, Intercept, R², SSR, SSE, SSTo and MSE for the current run, and the
+fitted line drawn over the history.
+
+## 4. Add Timestral
 
 ```bash
 ts-forecast compare --dataset weekly_carloads
@@ -78,7 +126,7 @@ Timestral beat seasonal naive on all four (coal 0.41 vs 1.29, intermodal 0.58 vs
 0.68 vs 1.04). Coal is a good one to look at: seasonal naive copies last year's level and misses
 the decline, while Timestral follows the trend.
 
-## 4. Covariates: using what you already know about the future
+## 5. Covariates: using what you already know about the future
 
 ```bash
 ts-forecast compare --dataset daily_yard --known ''                              # arrivals alone
@@ -96,7 +144,7 @@ the history can.
 The other kind, **past covariates** (`--past col`), are only known up to today, for example
 yesterday's dwell time. They help explain the history but not the future directly.
 
-## 5. Several series at once
+## 6. Several series at once
 
 ```bash
 ts-forecast compare --dataset weekly_carloads --target grain,coal,intermodal
@@ -105,7 +153,7 @@ ts-forecast compare --dataset weekly_carloads --target grain,coal,intermodal
 With several targets, Timestral forecasts them **jointly** as variates of one series, so it can
 use one to inform another. Each gets its own chart and score row.
 
-## 6. Forecast the real future
+## 7. Forecast the real future
 
 ```bash
 ts-forecast future --dataset weekly_carloads --target intermodal --horizon 8
@@ -117,7 +165,7 @@ not dip there. With only five examples of a one-week event, the model treats it 
 where a known covariate (a 0/1 holiday flag) would help. With known covariates, put
 the future rows in your CSV with the covariates filled and the target empty.
 
-## 7. Try your own changes
+## 8. Try your own changes
 
 - Shorten the history: does Timestral still find the harvest peak with only 60 weeks? (Edit the
   CSV, or slice the frame in `examples/quickstart.py`.)

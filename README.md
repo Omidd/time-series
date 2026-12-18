@@ -69,7 +69,8 @@ Any CSV with a `timestamp` column works too: `ts-forecast compare --dataset my.c
 ```
 src/ts_forecast/
   data.py       sample datasets and CSV loader
-  methods.py    forecasting methods behind one interface: Timestral, naive, seasonal naive, moving average, drift
+  methods.py    forecasting methods behind one interface: Timestral, naive, seasonal naive, moving average, drift,
+                linear trend and trend + season regression
   pipeline.py   backtest (hide the end, forecast it, score it), compare, forecast_future
   metrics.py    MAE, RMSE, MASE, weighted quantile loss, 80% coverage
   plot.py       charts

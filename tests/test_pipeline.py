@@ -85,3 +85,40 @@ def test_forecast_future(timestral, yard):
     assert (r.timestamps == pd.DatetimeIndex(df["timestamp"].iloc[-7:])).all()
     with pytest.raises(ValueError, match="future rows"):
         forecast_future(df, timestral, ["cars_arrived"], 14, known_covariates=["scheduled_trains"])
+
+
+def test_simple_linear_regression_matches_course_workbook():
+    # The worked example in "Simple Linear Regression: Under the Hood": Cells (y) against Temp (x).
+    from ts_forecast import simple_linear_regression
+
+    x = np.array([40, 40, 60, 60, 80, 80, 100, 100], dtype=float)
+    y = np.array([1.2, 1, 1.45, 1.55, 2.15, 2.25, 3.1, 3.28])
+    f = simple_linear_regression(x, y)
+    slope, intercept = np.polyfit(x, y, 1)
+    assert f["Slope"] == pytest.approx(slope) and f["Intercept"] == pytest.approx(intercept)
+    assert f["SSR"] + f["SSE"] == pytest.approx(f["SSTo"])
+    assert f["R2"] == pytest.approx(np.corrcoef(x, y)[0, 1] ** 2)
+    assert f["MSE"] == pytest.approx(f["SSE"] / 6)
+
+
+def test_regression_methods_recover_known_patterns():
+    from ts_forecast import LinearTrend, SeasonalRegression
+
+    t = np.arange(70, dtype=float)
+    line = (5 + 2 * t)[None]
+    p = LinearTrend().forecast(line, 3)
+    assert p.point[0] == pytest.approx([145, 147, 149])
+    weekly = (100 + 0.5 * t + np.tile([0, 10, 20, 30, 40, -20, -30], 10))[None]
+    m = SeasonalRegression(7)
+    p = m.forecast(weekly, 7)
+    expected = 100 + 0.5 * np.arange(70, 77) + np.array([0, 10, 20, 30, 40, -20, -30])
+    assert p.point[0] == pytest.approx(expected) and m.fit[0]["R2"] == pytest.approx(1)
+    assert (np.diff(p.quantiles, axis=-1) >= 0).all()
+
+
+def test_regressions_in_compare(yard):
+    from ts_forecast import regressions
+
+    results, table = compare(yard, regressions(7), ["cars_arrived"], horizon=14, season=7)
+    assert {"linear_trend", "trend_plus_season(7)"} == set(table["method"])
+    assert table.set_index("method").loc["trend_plus_season(7)", "coverage_80"] > 0

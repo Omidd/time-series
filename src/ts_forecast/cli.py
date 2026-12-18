@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from ts_forecast.data import load_csv, load_dataset
-from ts_forecast.methods import Timestral, baselines
+from ts_forecast.methods import Timestral, baselines, regressions
 from ts_forecast.pipeline import compare, forecast_future
 from ts_forecast.plot import plot_comparison, plot_series
 
@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> None:
     kwargs = dict(past_covariates=_split(a.past), known_covariates=known, time_col=a.time_col)
 
     if a.command == "compare":
-        methods += baselines(season)
+        methods += baselines(season) + regressions(season)
         results, table = compare(df, methods, targets, horizon, season, **kwargs)
         out.mkdir(parents=True, exist_ok=True)
         pd.concat([r.to_frame() for r in results]).to_csv(out / f"{name}_compare.csv", index=False)

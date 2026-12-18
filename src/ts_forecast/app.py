@@ -11,7 +11,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from ts_forecast.data import DATASETS, load_dataset
-from ts_forecast.methods import Drift, MovingAverage, Naive, SeasonalNaive, Timestral
+from ts_forecast.methods import (Drift, LinearTrend, MovingAverage, Naive, SeasonalNaive, SeasonalRegression,
+                                 Timestral)
 from ts_forecast.pipeline import compare, forecast_future
 from ts_forecast.plot import INK, METHOD_COLORS, MUTED, PALETTE
 
@@ -35,6 +36,10 @@ METHOD_HELP = {
     "naive": "Repeats the last value. Tomorrow looks like today.",
     "moving_average": "Averages the last season of values and holds that flat.",
     "drift": "Draws a straight line from the first to the last value and extends it.",
+    "linear_trend": "Simple linear regression on time: the best-fitting straight line through all the history "
+                    "(least squares), extended forward. Gives a range from its prediction interval.",
+    "trend_plus_season": "Multiple regression: the trend line plus one 0/1 term per position in the season "
+                         "(week of year, or day of week), so each week or day gets its own average lift.",
 }
 METRIC_HELP = {
     "MAE": "Average size of the miss, in the data's own units.",
@@ -109,6 +114,9 @@ picked = {
     "naive": st.sidebar.checkbox("Naive", True, help=METHOD_HELP["naive"]),
     "moving_average": st.sidebar.checkbox("Moving average", False, help=METHOD_HELP["moving_average"]),
     "drift": st.sidebar.checkbox("Drift", False, help=METHOD_HELP["drift"]),
+    "linear_trend": st.sidebar.checkbox("Linear trend (regression)", True, help=METHOD_HELP["linear_trend"]),
+    "trend_plus_season": st.sidebar.checkbox("Trend + season (regression)", False,
+                                             help=METHOD_HELP["trend_plus_season"]),
 }
 
 
@@ -117,7 +125,8 @@ def build_methods(with_covariates: bool = True) -> list:
     if use_timestral:
         methods.append(Timestral(get_timestral(MODELS[model_label]), use_covariates=with_covariates))
     makers = {"seasonal_naive": lambda: SeasonalNaive(season), "naive": Naive,
-              "moving_average": lambda: MovingAverage(season), "drift": Drift}
+              "moving_average": lambda: MovingAverage(season), "drift": Drift, "linear_trend": LinearTrend,
+              "trend_plus_season": lambda: SeasonalRegression(season)}
     return methods + [makers[k]() for k, on in picked.items() if on]
 
 
@@ -195,19 +204,24 @@ with backtest_tab:
         results, table = compare(window, methods, [target], horizon, season, known_covariates=known)
 
     hist = window.iloc[:-horizon].tail(max(2 * season, 4 * horizon))
+    ranged = [r.method for r in results if r.prediction.quantiles is not None]
+    band_for = st.radio("Show the 80% range of", ranged, horizontal=True,
+                        help="Methods that give a range of outcomes, not just one number. About 8 in 10 real "
+                             "values should land inside a good 80% range.") if ranged else None
     fig = go.Figure(go.Scatter(x=hist["timestamp"], y=hist[target], line=dict(color=MUTED, width=1.2),
                                name="history"))
     for r in results:
         p, c = r.prediction, color(r.method)
         dash = "dot" if r.method == "timestral(no covariates)" else None
-        if p.quantiles is not None and dash is None:
+        if r.method == band_for:
+            rgb = tuple(int(c[i : i + 2], 16) for i in (1, 3, 5))
             fig.add_trace(go.Scatter(x=r.timestamps, y=p.quantile(0.9)[0], line=dict(width=0), showlegend=False,
                                      hoverinfo="skip"))
             fig.add_trace(go.Scatter(x=r.timestamps, y=p.quantile(0.1)[0], line=dict(width=0), fill="tonexty",
-                                     fillcolor="rgba(37,125,224,0.18)", name=f"{r.method} 80% band",
+                                     fillcolor=f"rgba{rgb + (0.18,)}", name=f"{r.method} 80% range",
                                      hoverinfo="skip"))
         fig.add_trace(go.Scatter(x=r.timestamps, y=p.point[0], name=r.method,
-                                 line=dict(color=c, width=2.5 if p.quantiles is not None else 1.5, dash=dash)))
+                                 line=dict(color=c, width=2.5 if r.method == band_for else 1.5, dash=dash)))
     fig.add_trace(go.Scatter(x=results[0].timestamps, y=results[0].actuals[0], name="actual",
                              line=dict(color=INK, width=2)))
     fig.add_vline(x=results[0].timestamps[0], line=dict(color=MUTED, dash="dot", width=1))
@@ -229,6 +243,43 @@ with backtest_tab:
             st.markdown(f"- **{k}**: {v}")
     st.download_button("Download forecasts (CSV)", pd.concat([r.to_frame() for r in results]).to_csv(index=False),
                        file_name="backtest_forecasts.csv")
+
+    regs = [(m, r) for m, r in zip(methods, results) if isinstance(m, (LinearTrend, SeasonalRegression))]
+    if regs:
+        with st.expander("Inside the regression: the numbers behind the line", expanded=False):
+            st.markdown(
+                "Regression finds the straight line through the history with the smallest **SSE** (sum of squared "
+                "errors). With x = time step (0, 1, 2, ...) and y = the series, these are the same steps as the "
+                "course workbook *Simple Linear Regression: Under the Hood*:\n\n"
+                "- **Slope** = Σ(Yi − Ybar)(Xi − Xbar) / Σ(Xi − Xbar)², the change per step\n"
+                "- **Intercept** = Ybar − Slope · Xbar, the line's value at step 0\n"
+                "- **Yhat** = Intercept + Slope · x, the fitted line, extended into the forecast\n"
+                "- **SSTo** = Σ(Yi − Ybar)², total variation; **SSR** = Σ(Yhat − Ybar)², the part the line explains; "
+                "**SSE** = Σ(Yi − Yhat)², the part it doesn't. SSTo = SSR + SSE.\n"
+                "- **R²** = SSR / SSTo, the share of variation explained; **MSE** = SSE / (n − 2), the typical "
+                "squared miss, which also sets the width of the forecast range.\n\n"
+                "*Trend + season* adds one 0/1 column per position in the season, so it has more x columns "
+                "(k coefficients) and MSE = SSE / (n − k)."
+            )
+            rows = {m.name: m.fit[0] for m, _ in regs}
+            fits = pd.DataFrame(rows).T.reindex(columns=["n", "Slope", "Intercept", "R2", "SSR", "SSE", "SSTo",
+                                                         "MSE"]).rename(columns={"R2": "R²"})
+            fmt = {"n": "{:,.0f}", "Slope": "{:,.2f}", "Intercept": "{:,.0f}", "R²": "{:.3f}"}
+            st.dataframe(fits.apply(lambda col: col.map(
+                lambda v: "–" if pd.isna(v) else fmt.get(col.name, "{:,.0f}").format(v))), width="stretch")
+            st.caption("Sums of squares are in squared units (carloads², cars²), so they get large. R² has no units. "
+                       "Trend + season has no single intercept: its season terms play that role.")
+            for m, r in regs:
+                train, fitted = window.iloc[:-horizon], m.fitted[0]
+                fig = go.Figure([
+                    go.Scatter(x=train["timestamp"], y=train[target], line=dict(color=MUTED, width=1), name="y"),
+                    go.Scatter(x=train["timestamp"], y=fitted, line=dict(color=color(m.name), width=2),
+                               name="Yhat (fitted)"),
+                    go.Scatter(x=r.timestamps, y=r.prediction.point[0], line=dict(color=color(m.name), width=2,
+                                                                                  dash="dot"), name="forecast"),
+                ])
+                st.plotly_chart(style(fig, 260, f"{m.name}: fitted on the history (R² = {m.fit[0]['R2']:.2f})"),
+                                width="stretch")
 
 # ---------------------------------------------------------------- 3. future
 with future_tab:
@@ -283,6 +334,10 @@ real value 80% of the time.
 **Covariates**: extra columns that help. *Known-ahead* covariates (train plan, planned maintenance, holidays) are
 known for the future too. Timestral reads them but doesn't forecast them.
 
+**Regression**: fit a line (or a sum of terms) to the history by least squares, then extend it. *Linear trend*
+uses time as the only x; *trend + season* adds a term for each week of the year or day of the week. Same idea
+as the course workbook, with more x columns.
+
 **Foundation model, zero-shot**: Timestral was pretrained on a huge number of time series and is used as is,
 without training on your data.
 
@@ -291,6 +346,8 @@ without training on your data.
 - Daily yard: switch the toggle in tab 2 to see Timestral with and without the train plan.
 - Shrink the history by moving the slider far left. How little data does Timestral need to find the season?
 - Move between model sizes. Is the bigger model worth it on this data?
+- Chemicals: the simple trend line ties with Timestral. Why? (Look at the data: it really is a line plus noise.)
+- Grain: the trend line fails, trend + season does well. Open *Inside the regression* to see R² for each.
 """)
     for k, v in METHOD_HELP.items():
         st.markdown(f"- **{k}**: {v}")
